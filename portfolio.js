@@ -549,6 +549,7 @@
   let hasPlayedOpeningShowcase = false;
   let isEvolutionShowcasePlaying = false;
   let evolutionShowcaseTimers = [];
+  let showcaseWaitTimer = null;
 
   const RESUME_HASH_IDS = new Set([
     'resume',
@@ -562,6 +563,10 @@
   ]);
 
   function stopEvolutionShowcase(syncScroll = true) {
+    if (showcaseWaitTimer) {
+      clearTimeout(showcaseWaitTimer);
+      showcaseWaitTimer = null;
+    }
     evolutionShowcaseTimers.forEach((id) => clearTimeout(id));
     evolutionShowcaseTimers = [];
     isEvolutionShowcasePlaying = false;
@@ -570,12 +575,8 @@
     }
   }
 
-  function playEvolutionShowcase() {
-    if (activeMainView !== 'resume') return;
-    stopEvolutionShowcase(false);
-    isEvolutionShowcasePlaying = true;
-    hasPlayedOpeningShowcase = true;
-
+  function startEvolutionSequence() {
+    if (!isEvolutionShowcasePlaying || activeMainView !== 'resume') return;
     const stages = [1, 2, 3, 4, 5];
     stages.forEach((stageNum, idx) => {
       const timerId = setTimeout(() => {
@@ -590,6 +591,26 @@
       stopEvolutionShowcase(true);
     }, 5750);
     evolutionShowcaseTimers.push(endTimerId);
+  }
+
+  function playEvolutionShowcase() {
+    if (activeMainView !== 'resume') return;
+    stopEvolutionShowcase(false);
+    isEvolutionShowcasePlaying = true;
+    hasPlayedOpeningShowcase = true;
+
+    const waitStart = performance.now();
+    function waitForStageOne() {
+      if (!isEvolutionShowcasePlaying || activeMainView !== 'resume') return;
+      const ready = Boolean(loadedGrowthSprites['1']?.img?.complete && loadedGrowthSprites['1']?.img?.naturalWidth > 0);
+      if (ready || performance.now() - waitStart >= 3000) {
+        showcaseWaitTimer = null;
+        startEvolutionSequence();
+        return;
+      }
+      showcaseWaitTimer = setTimeout(waitForStageOne, 80);
+    }
+    waitForStageOne();
   }
 
   function switchMainView(viewName, hashId = '', updateHistory = true) {
@@ -875,7 +896,7 @@
       }
     };
     img.onerror = () => {
-      // 尚未放入外部序列圖時，自動使用內建全息走動角色動畫
+      // 圖片載入失敗時僅保留舞台微光，不顯示備援火柴人
     };
     img.src = cfg.src;
   });
@@ -899,187 +920,20 @@
     gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function drawLimb(ctx2d, x1, y1, x2, y2, width, color) {
-    ctx2d.beginPath();
-    ctx2d.moveTo(x1, y1);
-    ctx2d.lineTo(x2, y2);
-    ctx2d.lineWidth = width;
-    ctx2d.lineCap = 'round';
-    ctx2d.strokeStyle = color;
-    ctx2d.stroke();
-  }
-
-  function drawCrawlingBaby(ctx2d, cx, groundY, phase, color, scaleFactor = 1) {
-    const s = 0.95 * scaleFactor;
-    const bob = Math.sin(phase * 2) * 3 * s;
-    const hipX = cx - 22 * s;
-    const hipY = groundY - 24 * s + bob;
-    const shoulderX = cx + 16 * s;
-    const shoulderY = groundY - 27 * s - bob * 0.7;
-
-    // 軀幹（爬行俯身）
-    drawLimb(ctx2d, hipX, hipY, shoulderX, shoulderY, 14 * s, color);
-
-    // 嬰兒頭部（較圓潤比例 + 發光護目點）
-    const headX = shoulderX + 15 * s;
-    const headY = shoulderY - 12 * s;
-    ctx2d.beginPath();
-    ctx2d.arc(headX, headY, 15 * s, 0, Math.PI * 2);
-    ctx2d.fillStyle = color;
-    ctx2d.fill();
-
-    ctx2d.fillStyle = '#040814';
-    ctx2d.beginPath();
-    ctx2d.arc(headX + 7 * s, headY - 2 * s, 2.8 * s, 0, Math.PI * 2);
-    ctx2d.fill();
-
-    // 雙手與雙膝交替爬行循環
-    for (let side = 0; side < 2; side++) {
-      const p = phase + side * Math.PI;
-      const alpha = side === 0 ? 1 : 0.48;
-      ctx2d.save();
-      ctx2d.globalAlpha *= alpha;
-
-      // 前手爬行
-      const handX = shoulderX + (10 + Math.sin(p) * 14) * s;
-      const handY = groundY - Math.max(0, -Math.cos(p)) * 9 * s;
-      const elbowX = (shoulderX + handX) * 0.5 - 3 * s;
-      const elbowY = (shoulderY + handY) * 0.5 + 2.5 * s;
-      drawLimb(ctx2d, shoulderX, shoulderY, elbowX, elbowY, 6 * s, color);
-      drawLimb(ctx2d, elbowX, elbowY, handX, handY, 5.2 * s, color);
-
-      // 後腳跪爬
-      const kneeX = hipX - (4 + Math.sin(p) * 12) * s;
-      const kneeY = groundY - Math.max(0, Math.cos(p)) * 7 * s;
-      const footX = kneeX - 12 * s;
-      const footY = groundY - 1.5 * s;
-      drawLimb(ctx2d, hipX, hipY, kneeX, kneeY, 7 * s, color);
-      drawLimb(ctx2d, kneeX, kneeY, footX, footY, 5.2 * s, color);
-      ctx2d.restore();
-    }
-  }
-
-  function drawWalkingCharacter(ctx2d, cx, groundY, phase, stage, color, scaleFactor = 1) {
-    const configs = {
-      2: { scale: 0.62, strideAmp: 0.56, lean: 0.08, bobAmp: 3.5, hasScarf: false, hasCape: false, hasCrown: false },
-      3: { scale: 0.72, strideAmp: 0.68, lean: 0.11, bobAmp: 4.5, hasScarf: true, hasCape: false, hasCrown: false },
-      4: { scale: 0.80, strideAmp: 0.88, lean: 0.2, bobAmp: 6, hasScarf: true, hasCape: false, hasCrown: false },
-      5: { scale: 0.88, strideAmp: 0.64, lean: 0.05, bobAmp: 3.5, hasScarf: false, hasCape: true, hasCrown: true }
-    };
-    const cfg = configs[stage] || configs[5];
-    const s = cfg.scale * scaleFactor;
-    const bounce = Math.abs(Math.sin(phase)) * cfg.bobAmp * s;
-
-    const legLen = 56 * s;
-    const torsoLen = 46 * s;
-    const armLen = 44 * s;
-
-    const hipX = cx;
-    const hipY = groundY - legLen + bounce * 0.35;
-    const shoulderX = hipX + Math.sin(cfg.lean) * torsoLen;
-    const shoulderY = hipY - Math.cos(cfg.lean) * torsoLen;
-    const headX = shoulderX + Math.sin(cfg.lean) * 15 * s;
-    const headY = shoulderY - 19 * s;
-
-    // 成熟領航期全息長大衣 / 青年飄逸數據圍巾
-    if (cfg.hasCape) {
-      ctx2d.save();
-      ctx2d.globalAlpha *= 0.38;
-      ctx2d.beginPath();
-      ctx2d.moveTo(shoulderX - 6 * s, shoulderY + 4 * s);
-      const wave = Math.sin(phase * 1.3) * 11 * s;
-      ctx2d.quadraticCurveTo(hipX - 38 * s, hipY + 9 * s, hipX - 52 * s + wave, groundY - 16 * s);
-      ctx2d.lineTo(hipX - 9 * s, hipY + 11 * s);
-      ctx2d.closePath();
-      ctx2d.fillStyle = color;
-      ctx2d.fill();
-      ctx2d.restore();
-    }
-    if (cfg.hasScarf) {
-      ctx2d.save();
-      ctx2d.globalAlpha *= 0.7;
-      const tailX = shoulderX - 34 * s;
-      const tailY = shoulderY + 6 * s + Math.sin(phase * 1.7) * 8 * s;
-      drawLimb(ctx2d, shoulderX, shoulderY, tailX, tailY, 6.5 * s, color);
-      ctx2d.restore();
-    }
-
-    // 遠側手腳
-    drawSideLimbs(ctx2d, hipX, hipY, shoulderX, shoulderY, legLen, armLen, phase + Math.PI, cfg.strideAmp, s, color, 0.42);
-
-    // 軀幹
-    drawLimb(ctx2d, hipX, hipY, shoulderX, shoulderY, 14 * s, color);
-
-    // 頭部與全息護目鏡
-    ctx2d.beginPath();
-    ctx2d.arc(headX, headY, 14 * s, 0, Math.PI * 2);
-    ctx2d.fillStyle = color;
-    ctx2d.fill();
-
-    ctx2d.fillStyle = '#040814';
-    ctx2d.fillRect(headX + 2 * s, headY - 4 * s, 11.5 * s, 4.8 * s);
-    ctx2d.fillStyle = '#ecfeff';
-    ctx2d.fillRect(headX + 5 * s, headY - 3 * s, 7.5 * s, 2.4 * s);
-
-    if (cfg.hasCrown) {
-      ctx2d.save();
-      ctx2d.strokeStyle = '#fde68a';
-      ctx2d.lineWidth = 2;
-      ctx2d.beginPath();
-      ctx2d.ellipse(headX, headY - 20 * s, 13 * s, 3.8 * s, -0.08, 0, Math.PI * 2);
-      ctx2d.stroke();
-      ctx2d.restore();
-    }
-
-    // 近側手腳
-    drawSideLimbs(ctx2d, hipX, hipY, shoulderX, shoulderY, legLen, armLen, phase, cfg.strideAmp, s, color, 1);
-
-    // Stage 5 四大核心系統環繞節點
-    if (stage === 5) {
-      const orbitT = phase * 0.35;
-      for (let i = 0; i < 4; i++) {
-        const ang = orbitT + (i * Math.PI) / 2;
-        const ox = cx + Math.cos(ang) * 64 * scaleFactor;
-        const oy = (shoulderY + hipY) * 0.5 + Math.sin(ang) * 20 * scaleFactor;
-        ctx2d.save();
-        ctx2d.fillStyle = '#a5f3fc';
-        ctx2d.strokeStyle = color;
-        ctx2d.lineWidth = 1.5;
-        ctx2d.beginPath();
-        ctx2d.arc(ox, oy, 4.2 * scaleFactor, 0, Math.PI * 2);
-        ctx2d.fill();
-        ctx2d.stroke();
-        ctx2d.restore();
-      }
-    }
-  }
-
-  function drawSideLimbs(ctx2d, hipX, hipY, shoulderX, shoulderY, legLen, armLen, p, amp, s, color, alphaMult) {
+  function drawStageLoadingPulse(ctx2d, cx, groundY, phase, color, scaleFactor = 1) {
+    const pulse = 0.5 + 0.5 * Math.sin(phase * 2.2);
+    const cy = groundY - 42 * scaleFactor;
     ctx2d.save();
-    ctx2d.globalAlpha *= alphaMult;
-
-    const thighAngle = Math.sin(p) * amp;
-    const kneeBend = Math.max(0, -Math.cos(p)) * 0.72 + 0.14;
-    const kneeX = hipX + Math.sin(thighAngle) * (legLen * 0.52);
-    const kneeY = hipY + Math.cos(thighAngle) * (legLen * 0.52);
-    const shinAngle = thighAngle - kneeBend;
-    const footX = kneeX + Math.sin(shinAngle) * (legLen * 0.5);
-    const footY = kneeY + Math.cos(shinAngle) * (legLen * 0.5);
-
-    drawLimb(ctx2d, hipX, hipY, kneeX, kneeY, 9 * s, color);
-    drawLimb(ctx2d, kneeX, kneeY, footX, footY, 7 * s, color);
-
-    const upperArmAngle = -Math.sin(p) * (amp * 0.78);
-    const elbowBend = Math.max(0.25, Math.cos(p) * 0.5 + 0.45);
-    const elbowX = shoulderX + Math.sin(upperArmAngle) * (armLen * 0.5);
-    const elbowY = shoulderY + Math.cos(upperArmAngle) * (armLen * 0.5);
-    const forearmAngle = upperArmAngle + elbowBend;
-    const handX = elbowX + Math.sin(forearmAngle) * (armLen * 0.48);
-    const handY = elbowY + Math.cos(forearmAngle) * (armLen * 0.48);
-
-    drawLimb(ctx2d, shoulderX, shoulderY, elbowX, elbowY, 7 * s, color);
-    drawLimb(ctx2d, elbowX, elbowY, handX, handY, 5.5 * s, color);
-
+    ctx2d.strokeStyle = color;
+    ctx2d.globalAlpha = 0.25 + pulse * 0.35;
+    ctx2d.lineWidth = 1.8;
+    ctx2d.beginPath();
+    ctx2d.arc(cx, cy, (14 + pulse * 8) * scaleFactor, 0, Math.PI * 2);
+    ctx2d.stroke();
+    ctx2d.globalAlpha = 0.14 + pulse * 0.18;
+    ctx2d.beginPath();
+    ctx2d.arc(cx, cy, (26 + pulse * 10) * scaleFactor, 0, Math.PI * 2);
+    ctx2d.stroke();
     ctx2d.restore();
   }
 
@@ -1146,7 +1000,7 @@
         }
         gCtx.restore();
 
-        // 3. 角色本體：使用 ChatGPT 8 格（4 欄 × 2 列）序列圖；尚未載入則使用內建全息角色
+        // 3. 角色本體：使用 8 格（4 欄 × 2 列）序列圖；載入中僅顯示柔和呼吸光環，絕不退回火柴人
         const spriteAsset = loadedGrowthSprites[String(activeGrowthStage)];
         gCtx.save();
 
@@ -1168,13 +1022,7 @@
             charX - targetW / 2, groundY - targetH + 1, targetW, targetH
           );
         } else {
-          gCtx.shadowColor = meta.color;
-          gCtx.shadowBlur = 16;
-          if (activeGrowthStage === 1) {
-            drawCrawlingBaby(gCtx, charX, groundY, walkPhase, meta.color, theaterScale);
-          } else {
-            drawWalkingCharacter(gCtx, charX, groundY, walkPhase, activeGrowthStage, meta.color, theaterScale);
-          }
+          drawStageLoadingPulse(gCtx, charX, groundY, walkPhase, meta.color, theaterScale);
         }
         gCtx.restore();
 
