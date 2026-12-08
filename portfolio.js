@@ -327,8 +327,6 @@
     email: 'st25580209@gmail.com',
     lineId: 'st84923',
     lineUrl: 'https://line.me/ti/p/~st84923',
-    resumeUrl: '#resume',
-    resumeLabel: '檢視 Win 的履歷表 →',
     avatarUrl: './avatar.png?v=cyber15'
   };
 
@@ -353,8 +351,6 @@
     const lineIdEl = $('#iphone-line-id');
     const lineQrIdEl = $('#line-qr-id-text');
     const lineQrDirectLink = $('#line-qr-direct-link');
-    const resumeLink = $('#iphone-resume-link');
-    const resumeLabel = $('#iphone-resume-label');
     const avatarImg = $('#iphone-avatar-img');
     const avatarFallback = $('#iphone-avatar-fallback');
 
@@ -377,12 +373,6 @@
     $$('[data-line-action]').forEach((el) => {
       if (el.tagName === 'A') el.href = WIN_CONTACT_PROFILE.lineUrl;
     });
-    if (resumeLink) {
-      resumeLink.href = WIN_CONTACT_PROFILE.resumeUrl;
-      resumeLink.removeAttribute('target');
-      resumeLink.removeAttribute('rel');
-    }
-    if (resumeLabel) resumeLabel.textContent = WIN_CONTACT_PROFILE.resumeLabel;
 
     if (WIN_CONTACT_PROFILE.avatarUrl && avatarImg && avatarFallback) {
       avatarImg.src = WIN_CONTACT_PROFILE.avatarUrl;
@@ -473,12 +463,6 @@
     btn.addEventListener('click', openContactModal);
   });
   closePhoneBtn?.addEventListener('click', closeContactModal);
-
-  $('#iphone-resume-link')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    closeContactModal();
-    switchMainView('resume', 'resume');
-  });
 
   // 點擊手機以外的反灰背景即可關閉
   contactModal?.addEventListener('click', (e) => {
